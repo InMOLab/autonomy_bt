@@ -24,6 +24,7 @@ from collections import Counter
 import pygame
 
 from core.utils import config
+from platforms.mona import sim2real
 from platforms.mona.mona_sim import MonaSim
 from platforms.pygame.utils_pygame import generate_positions, pre_render_text
 from scenarios.mona.letter_show.sim.task import Task
@@ -236,7 +237,8 @@ class Sim(MonaSim):
             # long re-orientation arc — Hungarian re-runs every tick during
             # the rotation, the matching flips on each cost-tie reversal,
             # and the agents chatter without ever translating.
-            agent.rotation = 0.0
+            if not sim2real.is_on('keep_heading'):
+                agent.rotation = 0.0
             self._reset_agent_decision_maker(agent)
 
         if self.rendering_mode != "None":

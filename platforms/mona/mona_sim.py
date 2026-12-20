@@ -26,6 +26,7 @@ from core.utils import config
 from platforms.pygame.base_sim import BaseSim
 from platforms.pygame.utils_pygame import ResultSaver, generate_positions
 from platforms.mona.mona_comm import MonaComm
+from platforms.mona import sim2real
 
 
 # Mode → (motion_via_udp, comm_via_tcp, whycon_listener, body_radius)
@@ -61,6 +62,7 @@ class MonaSim(BaseSim):
 
     def __init__(self, config):
         super().__init__(config)
+        sim2real.install(self)
 
         self.mode = get_mode()
         self.motion_enabled, self.comm_enabled, self.whycon_enabled, _ = get_mode_flags(self.mode)
@@ -78,6 +80,11 @@ class MonaSim(BaseSim):
         if self.whycon_enabled:
             threading.Thread(target=self._listen_whycon_udp, daemon=True).start()
 
+    @property
+    def wall_clock(self):
+        # With sim2real.time_base, timers and logs follow simulation time.
+        return self.simulation_time if sim2real.is_on('time_base') else super().wall_clock
+
     # ─── overridable helpers (subclass scenario can swap Task/Agent classes) ────
 
     def _task_class(self):
@@ -94,7 +101,7 @@ class MonaSim(BaseSim):
         """Same convention as ``_task_class``: resolve from ``scenario.environment``."""
         import importlib
         env_pkg = config['scenario']['environment']
-        return getattr(importlib.import_module(env_pkg + ".sim.agent"), "Agent")
+        return sim2real.agent_class(getattr(importlib.import_module(env_pkg + ".sim.agent"), "Agent"))
 
     def _generate_tasks(self, task_quantity=None, task_id_start=0, seed=None):
         Task = self._task_class()

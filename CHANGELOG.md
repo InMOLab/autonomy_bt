@@ -9,6 +9,8 @@ Changes before this file was started are in the git history.
 
 - ROS 2 BT runner: alive signal. Every runner publishes `{agent_id, namespace, type}` every 0.2 s on `bt_runner.alive_topic` (default `/agent/alive`).
 - ROS 2 BT viewer: a node shows `node.label` if it is set, else its name. `"\n"` in a label starts a new line.
+- MONA `full_simulation`: optional real-robot fidelity layer `platforms/mona/sim2real/`, set by the yaml `sim2real:` block. On in letter_show's `full_simulation.yaml`, off elsewhere.
+- letter_show: `tools/run_batch.py` runs Equal / S-RA over several seeds, headless or (one run) in the window.
 
 ### Changed
 
