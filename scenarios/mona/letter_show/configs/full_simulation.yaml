@@ -21,6 +21,22 @@ mona:
   # udp_port: 9999          # WhyCon listener bind port. Active in: puppet. Ignored in: full_simulation.
   # distance_scale: 1.0     # UDP G-command distance scaling.   Active in: puppet. Ignored in: full_simulation.
 
+# Real-robot fidelity layer (full_simulation only). Each feature is true / false, or a
+# dict of parameters; defaults and units are in platforms/mona/sim2real/settings.py.
+sim2real:
+  enabled: true            # master switch; false = original simulator
+  time_base: true
+  physical_params: true
+  firmware_motion: true    # required by the four features marked (fw)
+  super_task_dwell: true
+  keep_heading: true
+  heading_drift: true      # (fw)
+  command_latency: true    # (fw)
+  whycon_noise: true
+  body_contact: true       # (fw)
+  ir_avoidance: true       # (fw)
+  battery_model: {mode: real_log}   # real_log | legacy (3 % per 1000 px)
+
 scenario: 
   environment: scenarios.mona.letter_show
 

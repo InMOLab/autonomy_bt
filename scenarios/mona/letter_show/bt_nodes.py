@@ -26,7 +26,6 @@ Movement / arrival / idle nodes are inherited from
 and the rotation-shim controller stays consistent.
 """
 import importlib
-import time
 
 import pygame
 
@@ -37,6 +36,7 @@ from platforms.mona.bt_nodes_mona import *  # noqa: F401,F403
 from platforms.mona.bt_nodes_mona import BTNodeList, Status, SyncAction, SyncCondition
 
 from core.utils import config
+from platforms.mona import sim2real
 
 # letter_show-local plugins
 from scenarios.mona.letter_show.plugins.grape import GRAPE
@@ -64,7 +64,8 @@ else:
 
 
 # ─── Convergence dwell time (sec) — yaml-tunable ────────────────────────
-_super_task_dwell_required = config.get('tasks', {}).get('super_task_dwell_seconds', 1.0)
+_super_task_dwell_required = sim2real.super_task_dwell(
+    config.get('tasks', {}).get('super_task_dwell_seconds', 1.0))
 
 
 # ─── Phase 1 — GRAPE on super-tasks ─────────────────────────────────────
@@ -128,7 +129,7 @@ class AssignSuperTask(SyncAction):
             self._converge_start = None
             return Status.RUNNING
 
-        now = time.time()
+        now = sim2real.now()
         if self._converge_start is None:
             self._converge_start = now
         if now - self._converge_start >= _super_task_dwell_required:
