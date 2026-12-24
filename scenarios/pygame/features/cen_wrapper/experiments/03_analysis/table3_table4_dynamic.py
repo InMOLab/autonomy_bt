@@ -3,12 +3,18 @@ seeds 1-50, main teams. Leader-as-proxy (both rules) from fig3_proxy_vs_deconly.
 table3_table4_dynamic.csv (R_f 325); Leader-as-relay (+iso) and Leader-as-solver (grace+reset+commit+iso) from the grid file.
 Cells: proxy / baseline - 1 for travel and completion time (mean per-seed ratio; time over seeds completed by both),
 with the paired 95% t-interval; proxy / relay for communication (ratio of means of fields per tick); completed runs.
+Supporting numbers also give the paired bootstrap 95% intervals of Table 4 (its grey values), the +-5% equivalence
+test of Proxy and Relay quoted in Table 3's note, and the fewest seeds completed by both designs in a cell.
 Output: the screen and 04_results/table3_table4_dynamic.md. Run from anywhere: python table3_table4_dynamic.py
 """
 import math
+import os
+import sys
 import pandas as pd
 from scipy import stats
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import _report as R
+from _load import ratio_of_means_ci, t_ci
 
 R.start(__file__)
 D = R.DATA
@@ -89,6 +95,49 @@ R.table(['Algorithm', 'R_f'] + [f'R_L={rl}' for rl in RL], out)
 
 # ── supporting numbers ────────────────────────────────────────────────────────
 print('\n## Supporting numbers\n')
+
+print('Table 4 with 95% intervals: Proxy / Relay ratio of mean fields per tick, paired percentile bootstrap over the '
+      'seeds (10,000 resamples). `~`: the interval contains 1 (grey in the paper).\n')
+out = []
+for algo, name in PAPER_ALGOS:
+    for rf in RF:
+        row = [name, rf]
+        for rl in RL:
+            j = cell(algo, rf, rl, 'hybrid_rules').join(cell(algo, rf, rl, 'relay_hold'), lsuffix='_p', rsuffix='_r', how='inner')
+            v, lo, hi, n = ratio_of_means_ci(j.comm_follower_per_tick_p + j.comm_leader_per_tick_p,
+                                             j.comm_follower_per_tick_r + j.comm_leader_per_tick_r)
+            row.append(f'{v:.2f} [{lo:.2f}, {hi:.2f}]' + (' ~' if lo <= 1 <= hi else '') + (f' (n={n})' if n < 50 else ''))
+        out.append(row)
+R.table(['Algorithm', 'R_f'] + [f'R_L={rl}' for rl in RL], out)
+
+print('\nTable 3, Proxy / Relay equivalence within +-5%: mean per-seed ratio with a 90% t-interval (two one-sided tests '
+      'at alpha 0.05); equivalent when the interval lies in [0.95, 1.05]. Travel uses all seeds, completion time the '
+      'seeds completed by both (n).\n')
+out, count, min_n = [], {'travel': 0, 'time': 0}, 50
+for algo, name in PAPER_ALGOS:
+    for rf in RF:
+        for rl in RL:
+            p, r = cell(algo, rf, rl, 'hybrid_rules'), cell(algo, rf, rl, 'relay_hold')
+            row = [name, rf, rl]
+            for key, col, both in (('travel', 'total_distance_moved', False), ('time', 'mission_completion_time', True)):
+                idx = p.index.intersection(r.index)
+                if both:
+                    idx = [s for s in idx if p.loc[s, 'mission_completed'] == 1 and r.loc[s, 'mission_completed'] == 1]
+                    min_n = min(min_n, len(idx))
+                m, lo, hi = t_ci((p.loc[idx, col] / r.loc[idx, col]).astype(float), 0.90)
+                ok = 0.95 <= lo and hi <= 1.05
+                count[key] += ok
+                row.append(f'{m:.3f} [{lo:.3f}, {hi:.3f}]' + (f' (n={len(idx)})' if both else '') + ('' if ok else ' not shown'))
+            out.append(row)
+print(f'Equivalent: travel {count["travel"]}/36 cells, completion time {count["time"]}/36 cells. '
+      f'Fewest seeds completed by both Proxy and Relay in a cell: {min_n}.\n')
+R.table(['Algorithm', 'R_f', 'R_L', 'travel', 'completion time'], out)
+
+min_solver = min(len([s for s in cell(a, rf, rl, 'hybrid_rules').index.intersection(cell(a, rf, rl, 'solver_commit').index)
+                      if cell(a, rf, rl, 'hybrid_rules').loc[s, 'mission_completed'] == 1
+                      and cell(a, rf, rl, 'solver_commit').loc[s, 'mission_completed'] == 1])
+                 for a in ALGOS for rf in RF for rl in RL)
+print(f'\nFewest seeds completed by both Proxy and Solver in a cell: {min_solver}.\n')
 print('Completed runs (of 50): proxy / relay / solver.\n')
 print('```')
 for algo in ALGOS:

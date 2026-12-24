@@ -8,14 +8,13 @@ Steps (run from autonomy_bt/, resumable):
   python .../run_table1_static_conflicts.py proxy [workers]
         Leader-as-proxy with inbound relay (In) and outbound emission (Out) switched on or off
         (conditions none / inbound_only / outbound_only / both) -> 02_data/table1_proxy_ablation.csv
-        Ends by the simulator's own static rule: allocation unchanged for 1 s of real time (after 1 s, cap 30 s).
   python .../run_table1_static_conflicts.py relay_dec [workers]
         Leader-as-relay (R_L 500) and Dec-only (proxy trees, R_L 0) -> 02_data/table1_relay_deconly.csv
   python .../run_table1_static_conflicts.py solver [workers]
         Leader-as-solver with both boundary slots (relay and plan forwarding) -> 02_data/table1_solver.csv
   python .../run_table1_static_conflicts.py solver_slots [workers]
         Leader-as-solver with its slots switched off (none / relay_only / forward_only) -> 02_data/table1_solver_slots.csv
-The last three steps end when the allocation has not changed for 300 ticks (cap 6000).
+Every step ends when the allocation has not changed for 300 ticks (cap 6000).
 """
 import json, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
@@ -41,7 +40,7 @@ def proxy_runs():
             for condition, leader_bt in C.ABLATION_LEADER_BT.items():
                 spec = {'seed': seed, 'leader_radius': 500, 'follower_radius': 500, **C.DENSE_TEAM[algo],
                         'yaml': C.yaml_path('static', C.WRAPPER[algo]), 'leader_bt': leader_bt,
-                        'follower_bt': 'bt_static/bt_follower_proxy.xml', **reset(algo)}
+                        'follower_bt': 'bt_static/bt_follower_proxy.xml', 'termination': 'ticks', **reset(algo)}
                 runs.append(({'seed': seed, 'algo': algo, 'condition': condition}, spec))
     return runs
 
