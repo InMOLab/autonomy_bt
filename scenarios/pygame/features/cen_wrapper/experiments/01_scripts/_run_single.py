@@ -28,6 +28,8 @@ allocation changed this tick — the MRTA is still deciding), still_no_task_frac
 unchanged); still_with_task_fraction is the part of still_converging with a task; team_decision_ticks counts
 ticks on which no follower moves or executes.
     delay_ticks          extra message delay in BT ticks (default 0 = the simulator's normal delivery)
+    loss_p, burst, delay_max   link impairments (message loss, intermittent links, unpredictable delay); see the
+                         block "link impairments" below. All off by default.
     comm_every           sample communication payload every N ticks (default 10; 0 disables)
     trace_out            path of a per-tick trace (JSON lines; default none). One record per tick with, for every
                          follower: position, distance to the leader, whether the BT ran the centralised branch this
@@ -157,6 +159,99 @@ async def step_delayed():
         await agent.run_tree()
 
 
+# ── link impairments (robustness tests of paper Section 5.4; all off by default) ──────────────────────────────────────
+# loss_p     each delivery sender→receiver is dropped independently with this probability, every tick (all links,
+#            leader links included)
+# burst      {"p_gb": .., "p_bg": ..}: Gilbert–Elliott intermittent links. Every directed link has a Good/Bad state that
+#            moves every tick (Good→Bad p_gb, Bad→Good p_bg); deliveries on a Bad link are dropped. Average loss
+#            p_gb / (p_gb + p_bg); mean outage 1 / p_bg ticks. A link starts in the stationary distribution.
+# delay_max  unpredictable delay: every tick and link, d is drawn uniformly from {0..delay_max} and the sender's snapshot
+#            of d ticks ago is delivered, keeping the order on the link (never older than the last one delivered).
+#            Connectivity is judged on current positions, as for delay_ticks.
+# Only message contents are affected: who is in range (agents_nearby) is unchanged. Each link's outcome is drawn once
+# per tick, so repeated reads in one tick agree. RNGs are fixed by the run's seed. `impair_force` runs this code path
+# with no impairment (used to check that it reproduces the normal step exactly).
+LOSS_P = float(spec.get("loss_p") or 0)
+BURST = spec.get("burst") or None
+JITTER = int(spec.get("delay_max") or 0)
+IMPAIRED = LOSS_P > 0 or bool(BURST) or JITTER > 0 or bool(spec.get("impair_force"))
+assert not (IMPAIRED and DELAY > 0), "delay_ticks cannot be combined with loss_p / burst / delay_max"
+
+if IMPAIRED:
+    import random as _random
+    _seed = int(spec["seed"])
+    _rng_loss = _random.Random(_seed + 7919)
+    _rng_burst = _random.Random(_seed + 15485863)
+    _rng_jitter = _random.Random(_seed + 104729)
+    _tick = [0]
+    _snapshots = {}        # tick -> {agent_id: message} (kept for JITTER + 1 ticks)
+    _decided = {}          # (sender, receiver) -> (tick, message delivered or None)
+    _ge_state = {}         # (sender, receiver) -> [bad, tick of the state]
+    _last_sent_tick = {}   # (sender, receiver) -> snapshot tick delivered last (keeps the order)
+    if BURST:
+        _P_GB, _P_BG = float(BURST["p_gb"]), float(BURST["p_bg"])
+        _PI_BAD = _P_GB / (_P_GB + _P_BG)
+
+    def _deliver(sender_id, receiver_id, current):
+        key = (sender_id, receiver_id)
+        t = _tick[0]
+        hit = _decided.get(key)
+        if hit is not None and hit[0] == t:
+            return hit[1]
+        msg = current
+        if JITTER > 0 and _snapshots:
+            d = _rng_jitter.randint(0, JITTER)
+            src = max(_last_sent_tick.get(key, -1), t - d, min(_snapshots))
+            _last_sent_tick[key] = src
+            msg = _snapshots[src].get(sender_id, current)
+        drop = LOSS_P > 0 and _rng_loss.random() < LOSS_P
+        if BURST:
+            st = _ge_state.get(key)
+            if st is None:
+                st = [_rng_burst.random() < _PI_BAD, t]
+            for _ in range(t - st[1]):
+                st[0] = (_rng_burst.random() >= _P_BG) if st[0] else (_rng_burst.random() < _P_GB)
+            st[1] = t
+            _ge_state[key] = st
+            drop = drop or st[0]
+        out = None if drop else msg
+        _decided[key] = (t, out)
+        return out
+
+    def _impaired_receive(self):
+        """BaseAgent.local_message_receive with each delivery passed through _deliver."""
+        self.reset_messages_received()
+        self.agents_nearby = self.get_agents_nearby()
+        snapshot = type(self)._tick_message_snapshot
+        for other_agent in self.agents_nearby:
+            current = snapshot[other_agent.agent_id] if snapshot is not None else other_agent.message_to_share
+            msg = _deliver(other_agent.agent_id, self.agent_id, current)
+            if msg is not None:
+                self.receive_message(msg)
+        return self.agents_nearby
+
+    BaseAgent.local_message_receive = _impaired_receive
+
+    async def step_impaired():
+        """BTRunner.step, plus the tick counter and the snapshot history of delay_max."""
+        _tick[0] += 1
+        agents = bt_runner.agents
+        if agents:
+            positions = np.array([[a.position.x, a.position.y] for a in agents])
+            BaseAgent._tick_dist_sq = cdist(positions, positions, 'sqeuclidean')
+            BaseAgent._tick_agents = agents
+            BaseAgent._tick_agent_index = {a.agent_id: i for i, a in enumerate(agents)}
+        if bt_runner.message_snapshot_enabled:
+            snap = {a.agent_id: snapshot_message(a.message_to_share) for a in agents}
+            BaseAgent._tick_message_snapshot = snap
+            if JITTER > 0:
+                _snapshots[_tick[0]] = snap
+                for old in [k for k in _snapshots if k < _tick[0] - JITTER]:
+                    del _snapshots[old]
+        for agent in agents:
+            await agent.run_tree()
+
+
 def _belief_of(agent):
     """What the follower's plugin believes: GRAPE coalitions / CBBA winners (None for the others)."""
     dm = getattr(agent, "decision_maker", None)
@@ -242,7 +337,7 @@ async def run():
     executing_ticks = moving_ticks = still_converging_ticks = still_with_task_ticks = still_no_task_ticks = 0
     team_decision_ticks = 0
 
-    step = step_delayed if DELAY > 0 else bt_runner.step
+    step = step_delayed if DELAY > 0 else (step_impaired if IMPAIRED else bt_runner.step)
     trace_f = open(TRACE_OUT, "w") if TRACE_OUT else None
 
     while sim.running and not sim.mission_completed and n < MAX_TICKS:
