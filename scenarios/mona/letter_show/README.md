@@ -93,6 +93,8 @@ scenarios/mona/letter_show/
 │   └── dec_hungarian.py
 ├── Arduino/
 │   └── SPACE_MONA_puppet.ino
+├── tools/
+│   └── run_batch.py            # multi-seed runner (Equal vs S-RA)
 └── README.md                   # this file
 ```
 
@@ -123,6 +125,21 @@ python main.py --config scenarios/mona/letter_show/configs/puppet.yaml
 [`mona/basic`](../basic/README.md#startup-order): camera node →
 WhyCode node → marker bridge → autonomy_bt.
 
+### Real-robot fidelity and batch runs
+
+With `sim2real.enabled: true`, `full_simulation` imitates the real MONA
+robots (firmware motion, IR avoidance, contact, battery log, …). Each
+feature has its own switch in the yaml; defaults and where each value comes
+from are in `platforms/mona/sim2real/settings.py`. `time_base` puts the
+timers and the `wall_clock` values (overlay, CSVs) on simulation time.
+
+```sh
+# Equal and S-RA, seeds 1–8, random start poses, 8 runs in parallel
+python scenarios/mona/letter_show/tools/run_batch.py --seeds 1-8 --sim2real on --jobs 8
+# watch one of those runs
+python scenarios/mona/letter_show/tools/run_batch.py --gui --seeds 4 --methods equal --sim2real on
+```
+
 ---
 
 ## yaml keys (letter_show-specific)
@@ -139,6 +156,7 @@ WhyCode node → marker bridge → autonomy_bt.
 | `tasks.dynamic_task_generation.generations` | List of subsequent letters' pixel positions. The bundled yaml ships 21 generations: `O B O T I C S A N D A U T O M A T I O N`. |
 | `tasks.dynamic_task_generation.delay_seconds` | Wall-clock dwell after every agent arrives, before the next letter is generated. |
 | `tasks.super_task_dwell_seconds` | Phase-1 convergence latch: every agent must hold a stable super-task assignment for this long (wall clock) before Phase 1 stops re-running. |
+| `sim2real` | Real-robot fidelity layer (`full_simulation` only). See [above](#real-robot-fidelity-and-batch-runs). |
 | `agents.body_radius` | MONA physical footprint in simulator pixels. Adjust together with the WhyCode camera calibration. |
 | `agents.max_speed` / `max_accel` / `max_angular_speed` | Rotation-shim controller dynamics (sim only; in puppet mode the ESP32 firmware decides motor PWM and gains itself). |
 | `simulation.rendering_options.agent_battery` | If True, draws a vertical battery bar to the left of each agent. |
